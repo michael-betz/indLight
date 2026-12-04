@@ -31,6 +31,7 @@ static uint8_t cur_buf = 0;
 static bool cur_first = true;
 static uint32_t fade_start, last_frame;
 static uint8_t power_level = 0;  // fades lights on / off
+static uint8_t startup_level = 0; // slow fade in after power-up
 static uint8_t bright_level;     // fades between day and night brightness
 static bool sched_save;          // schedule changed, save soon
 static uint32_t t_sched, t_daynight;
@@ -42,7 +43,7 @@ static LedSetup active_led;  // the setup the LED output currently runs with
 // strip's color order. raw: send the colors unchanged (test pattern)
 static void show(const CRGB *src, bool raw = false) {
 	const uint16_t n = active_led.n_leds;
-	uint8_t sc = raw ? 255 : scale8(bright_level, power_level);
+	uint8_t sc = raw ? 255 : scale8(scale8(bright_level, power_level), startup_level);
 
 	uint32_t sum = 0;
 	for (uint16_t i = 0; i < n; i++)
@@ -100,6 +101,14 @@ static void render_frame() {
 	fx_dts = us / 1e6f;
 	fx_rate = us / 25000.0f;
 
+	// after power-up: dark, then a slow fade in
+	if (now < STARTUP_DARK_MS)
+		startup_level = 0;
+	else if (now < STARTUP_DARK_MS + STARTUP_FADE_MS)
+		startup_level = (uint64_t)(now - STARTUP_DARK_MS) * 255 / STARTUP_FADE_MS;
+	else
+		startup_level = 255;
+
 	// power on / off fades over ~1 s
 	if (g.power)
 		power_level = qadd8(power_level, 8);
@@ -156,6 +165,14 @@ static void apply_led_setup() {
 	}
 }
 
+// Runs right after reset, before anything else: drive the LED data line low.
+// Until now GPIO3 (RX) is an input and the line may float high, which can
+// latch up the first LED of a strip that is still powering up.
+extern "C" void preinit() {
+	pinMode(PIN_DATA, OUTPUT);
+	digitalWrite(PIN_DATA, LOW);
+}
+
 void setup() {
 	// TX only: GPIO3 (RX) is the LED data line, driven by I2S
 	Serial.begin(115200, SERIAL_8N1, SERIAL_TX_ONLY);
@@ -168,7 +185,12 @@ void setup() {
 	active_led = g.led;
 	pinMode(PIN_TRIGGER, OUTPUT);
 	digitalWrite(PIN_TRIGGER, LOW);
-	show(bufs[0]);  // all off
+	// clear every LED a few times, in case the first frame came while the
+	// supply was still settling
+	for (uint8_t i = 0; i < 5; i++) {
+		show(bufs[0]);
+		delay(20);
+	}
 
 	random16_set_seed(RANDOM_REG32);
 	random16_add_entropy(RANDOM_REG32);

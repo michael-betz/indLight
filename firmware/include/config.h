@@ -43,6 +43,12 @@
 #ifndef TIMEZONE
 	#define TIMEZONE 0           // index into TIMEZONES (state.h): 0 = US Pacific
 #endif
+#ifndef STARTUP_DARK_MS
+	#define STARTUP_DARK_MS 1500   // all LEDs off after power-up (WiFi starts meanwhile)
+#endif
+#ifndef STARTUP_FADE_MS
+	#define STARTUP_FADE_MS 10000  // then fade in this slowly: no big current step on weak supplies
+#endif
 #ifndef FPS
 	#define FPS 40
 #endif
